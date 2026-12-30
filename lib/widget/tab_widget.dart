@@ -1,96 +1,83 @@
-import 'package:check_bike/config/color.dart';
-import 'package:check_bike/screen/calendar_screen.dart';
-import 'package:check_bike/screen/home_screen.dart';
-import 'package:check_bike/screen/stats_screen.dart';
-import 'package:check_bike/screen/timer_screen.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../config/color.dart';
+import '../data/exercise_history.dart';
+import '../data/user_records.dart';
+import '../screen/calendar_screen.dart';
+import '../screen/home_screen.dart';
+
 class RootTab extends StatefulWidget {
-  const RootTab({super.key});
+  const RootTab({required this.records, super.key});
+  final UserRecords records;
 
   @override
   State<RootTab> createState() => _RootTabState();
 }
 
-class _RootTabState extends State<RootTab> with SingleTickerProviderStateMixin {
-  late TabController controller;  /// 탭 전환을 제어
-  int index = 0;  /// 현재 선택된 탭의 인덱스
-  final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
+class _RootTabState extends State<RootTab> {
+  int _index = 0;
+  late Stream<ExerciseHistory> _history = widget.records.watchHistory();
 
   @override
   void initState() {
     super.initState();
-    _permissionWithNotification();
-    _initialization();
-    controller = TabController(length: 2, vsync: this);  /// 세 개의 탭으로 구성된 컨트롤러 초기화
-    controller.addListener(tabListner);  /// 탭 변경 시 리스너 호출
+    if (!kIsWeb) _initializeNotifications();
   }
 
-
-  void _permissionWithNotification() async {
-    if (await Permission.notification.isDenied &&
-        !await Permission.notification.isPermanentlyDenied) {
-      await [Permission.notification].request();
+  Future<void> _initializeNotifications() async {
+    if (await Permission.notification.isDenied) {
+      await Permission.notification.request();
     }
-  }
-
-  void _initialization() async {
-    AndroidInitializationSettings android =
-    const AndroidInitializationSettings("@mipmap/ic_launcher");
-    DarwinInitializationSettings ios = const DarwinInitializationSettings(
-      requestSoundPermission: false,
-      requestBadgePermission: false,
-      requestAlertPermission: false,
+    await FlutterLocalNotificationsPlugin().initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(
+          requestSoundPermission: false,
+          requestBadgePermission: false,
+          requestAlertPermission: false,
+        ),
+      ),
     );
-    InitializationSettings settings =
-    InitializationSettings(android: android, iOS: ios);
-    await _local.initialize(settings);
-  }
-
-
-  @override
-  void dispose() {
-    controller.removeListener(tabListner);
-    controller.dispose();
-    super.dispose();
-  }
-
-  void tabListner() {
-    setState(() {
-      index = controller.index;  /// 현재 탭의 인덱스를 업데이트
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: TabBarView(
-        physics: NeverScrollableScrollPhysics(),  /// 스크롤로 탭 전환을 비활성화
-        controller: controller,
-        children: [
-          HomeScreen(),
-          CalendarScreen()
-        ],
+      body: StreamBuilder<ExerciseHistory>(
+        stream: _history,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+                child: TextButton(
+              onPressed: () =>
+                  setState(() => _history = widget.records.watchHistory()),
+              child: const Text('운동 기록을 불러오지 못했어요. 다시 시도'),
+            ));
+          }
+          final history = snapshot.data;
+          if (history == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return IndexedStack(index: _index, children: [
+            HomeScreen(records: widget.records, history: history),
+            CalendarScreen(records: widget.records, history: history),
+          ]);
+        },
       ),
       bottomNavigationBar: BottomNavigationBar(
         selectedItemColor: CheckBikeColor.mainBlue,
         unselectedItemColor: CheckBikeColor.grey,
         backgroundColor: Colors.white,
-        selectedFontSize: 14,
-        selectedLabelStyle: TextStyle(color: Colors.black),
-        unselectedLabelStyle: TextStyle(color: Colors.black),
-        unselectedFontSize: 14,
-        type: BottomNavigationBarType.fixed,  /// 고정된 네비게이션 바 타입 설정
-        onTap: (int index) {
-          controller.animateTo(index);  /// 탭 선택 시 해당 탭으로 전환
-        },
-        currentIndex: index,  /// 현재 선택된 탭의 인덱스
-        items: [
-          BottomNavigationBarItem(icon: Icon(Icons.home_filled, size: 30), label: '홈'),
-          BottomNavigationBarItem(icon: Icon(Icons.account_circle, size: 30), label: '기록'),
+        onTap: (index) => setState(() => _index = index),
+        currentIndex: _index,
+        items: const [
+          BottomNavigationBarItem(
+              icon: Icon(Icons.home_filled, size: 30), label: '홈'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.account_circle, size: 30), label: '기록'),
         ],
       ),
     );

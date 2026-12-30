@@ -22,7 +22,7 @@ class BuildCard extends StatelessWidget {
         color: Colors.white,
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.3),
+            color: Colors.grey.withAlpha(77),
             blurRadius: 8.0,
             spreadRadius: 0.0,
             offset: const Offset(0, 2),
@@ -34,39 +34,30 @@ class BuildCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text.rich(
-              TextSpan(
-                children: [
-                  WidgetSpan(
-                    child: Icon(Icons.info_outlined,
-                        color: CheckBikeColor.mainBlue, size: 20),
-                  ),
-                  TextSpan(
-                      text: ' $title\n',
-                      style: TextStyle(
-                          fontSize: ratio.height * 16,
-                          fontWeight: FontWeight.bold,
-                          color: CheckBikeColor.grey3)),
-                  WidgetSpan(
-                    child: SizedBox(
-                      height: ratio.height * 40,
-                    ),
-                  ),
-                  TextSpan(
-                      text: value,
-                      style: TextStyle(
-                          fontSize: ratio.height * 20,
-                          fontWeight: FontWeight.bold,
-                          color: CheckBikeColor.mainBlue)),
-                  if (content != null)
+            Row(children: [
+              const Icon(Icons.info_outlined,
+                  color: CheckBikeColor.mainBlue, size: 20),
+              Text(' $title',
+                  style: TextStyle(
+                      fontSize: ratio.height * 16,
+                      fontWeight: FontWeight.bold,
+                      color: CheckBikeColor.grey3)),
+            ]),
+            const SizedBox(height: 14),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text.rich(TextSpan(
+                  style: TextStyle(
+                      fontSize: ratio.height * 20, fontWeight: FontWeight.bold),
+                  children: [
                     TextSpan(
-                        text: ' $content',
-                        style: TextStyle(
-                            fontSize: ratio.height * 20,
-                            fontWeight: FontWeight.bold,
-                            color: CheckBikeColor.grey3)),
-                ],
-              ),
+                        text: value,
+                        style: const TextStyle(color: CheckBikeColor.mainBlue)),
+                    if (content != null)
+                      TextSpan(
+                          text: ' $content',
+                          style: const TextStyle(color: CheckBikeColor.grey3)),
+                  ])),
             ),
           ],
         ),

@@ -1,138 +1,50 @@
 import 'package:animated_text_kit/animated_text_kit.dart';
 import 'package:check_bike/config/color.dart';
 import 'package:check_bike/main.dart';
-import 'package:check_bike/screen/calendar_screen.dart';
+import 'package:check_bike/data/user_records.dart';
+import 'package:check_bike/data/exercise_history.dart';
+import 'package:check_bike/widget/weight_chart.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:check_bike/screen/stats_screen.dart';
 import 'package:check_bike/screen/timer_screen.dart';
 import 'package:check_bike/widget/card_widget.dart';
 import 'package:check_bike/widget/weekly_exercise_widget.dart';
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({required this.records, required this.history, super.key});
+
+  final UserRecords records;
+  final ExerciseHistory history;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _exerciseCount = 0; // 운동 횟수
-  Duration _totalDuration = Duration.zero; // 총 운동 시간
-  int _consecutiveDays = 0; // 연속 운동일 수
-  bool _isExerciseOngoing = false; // 운동 진행 중 여부
-  int _achievedGoalsCount = 0; // 목표 달성 횟수
+  String? _localSession;
+
+  bool get _isExerciseOngoing => widget.history.openIds.contains(_localSession);
 
   @override
   void initState() {
     super.initState();
     _checkOngoingExercise();
-    FirebaseFirestore.instance
-        .collection('exercises')
-        .snapshots()
-        .listen((snapshot) {
-      _processSnapshot(snapshot);
-    });
   }
 
-  // 진행 중인 운동이 있는지 확인하는 메서드
   Future<void> _checkOngoingExercise() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedStartTime = prefs.getString('saved_start_time');
-    setState(() {
-      _isExerciseOngoing = savedStartTime != null;
-    });
-  }
-
-  // Firestore에서 가져온 데이터를 처리하는 메서드
-  void _processSnapshot(QuerySnapshot snapshot) {
-    int count = 0;
-    int achievedGoals = 0;
-    Duration totalDuration = Duration.zero;
-    Set<DateTime> exerciseDates = {};
-    bool isOngoing = false;
-
-    for (var doc in snapshot.docs) {
-      var data = doc.data() as Map<String, dynamic>;
-      String durationString = data['duration'] ?? '0초';
-      Duration duration = _parseDuration(durationString);
-
-      count++;
-      totalDuration += duration;
-
-      String startTimeString = data['start_time'] ?? '';
-      DateTime startTime;
-
-      try {
-        startTime = DateFormat('yyyy년 M월 d일 H시 m분').parse(startTimeString);
-      } catch (e) {
-        startTime = DateTime.now();
-        print('Error parsing date: $startTimeString');
-      }
-
-      // 시간 부분을 0으로 초기화하여 비교
-      DateTime exerciseDate =
-          DateTime(startTime.year, startTime.month, startTime.day);
-      exerciseDates.add(exerciseDate);
-
-      if (data['end_time'] == null) {
-        isOngoing = true;
-      }
-
-      if (data['is_goal_achieved'] == true) {
-        achievedGoals++;
-      }
-    }
-
-    List<DateTime> sortedDates = exerciseDates.toList()..sort();
-
-    int consecutiveDays = 1;
-
-    for (int i = sortedDates.length - 2; i >= 0; i--) {
-      DateTime currentDate = sortedDates[i];
-      DateTime nextDate = sortedDates[i + 1];
-
-      if (currentDate.add(Duration(days: 1)).isAtSameMomentAs(nextDate)) {
-        consecutiveDays++;
-      } else {
-        break;
-      }
-    }
-    if (mounted) {
-      setState(() {
-        _exerciseCount = count;
-        _totalDuration = totalDuration;
-        _isExerciseOngoing = isOngoing;
-        _achievedGoalsCount = achievedGoals;
-        _consecutiveDays = consecutiveDays;
-      });
-    }
-  }
-
-  // 문자열을 Duration으로 변환하는 메서드
-  Duration _parseDuration(String durationString) {
-    final hoursRegex = RegExp(r'(\d+)시간');
-    final minutesRegex = RegExp(r'(\d+)분');
-    final secondsRegex = RegExp(r'(\d+)초');
-
-    final hours = hoursRegex.firstMatch(durationString)?.group(1) ?? '0';
-    final minutes = minutesRegex.firstMatch(durationString)?.group(1) ?? '0';
-    final seconds = secondsRegex.firstMatch(durationString)?.group(1) ?? '0';
-
-    return Duration(
-      hours: int.parse(hours),
-      minutes: int.parse(minutes),
-      seconds: int.parse(seconds),
-    );
+    if (!mounted) return;
+    setState(() => _localSession =
+        prefs.getString(TimerPage.sessionKey(widget.records.uid)));
   }
 
   void _navigateToTimerPage() {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => TimerPage(),
+        builder: (context) => TimerPage(records: widget.records),
       ),
     ).then((_) => _checkOngoingExercise());
   }
@@ -158,18 +70,12 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         centerTitle: false,
         actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: GestureDetector(
-              onTap: () {
-                // 설정 페이지로 이동
-              },
-              child: Image.asset(
-                "assets/img/settings.png",
-                color: CheckBikeColor.darkgrey,
-              ),
-            ),
+          IconButton(
+            tooltip: '로그아웃',
+            icon: const Icon(Icons.logout),
+            onPressed: () => FirebaseAuth.instance.signOut(),
           ),
+          const SizedBox(width: 12),
         ],
       ),
       body: SafeArea(
@@ -189,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: <Widget>[
-                            Container(
+                            SizedBox(
                               height: ratio.height * 100,
                               child: DefaultTextStyle(
                                 style: TextStyle(
@@ -199,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     fontWeight: FontWeight.bold),
                                 child: AnimatedTextKit(
                                   repeatForever: true,
-                                  pause: Duration(milliseconds: 500),
+                                  pause: const Duration(milliseconds: 500),
                                   animatedTexts: [
                                     ColorizeAnimatedText(
                                       '오늘도 운동을\n시작해볼까요?',
@@ -210,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         CheckBikeColor.subBlue2,
                                         CheckBikeColor.mainBlue
                                       ],
-                                      speed: Duration(milliseconds: 200),
+                                      speed: const Duration(milliseconds: 200),
                                     ),
                                   ],
                                   onTap: () {},
@@ -227,14 +133,14 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: Colors.white,
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.grey.withOpacity(0.3),
+                                  color: Colors.grey.withAlpha(77),
                                   blurRadius: 8.0,
                                   spreadRadius: 0.0,
                                   offset: const Offset(0, 2),
                                 ),
                               ],
                             ),
-                            child: ExerciseWidget()),
+                            child: ExerciseWidget(days: widget.history.days)),
                         SizedBox(height: ratio.height * 15),
                         GestureDetector(
                           onTap: () {
@@ -247,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: Colors.white,
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.grey.withOpacity(0.3),
+                                  color: Colors.grey.withAlpha(77),
                                   blurRadius: 8.0,
                                   spreadRadius: 0.0,
                                   offset: const Offset(0, 2),
@@ -267,14 +173,39 @@ class _HomeScreenState extends State<HomeScreen> {
                                       color: CheckBikeColor.mainBlue,
                                     ),
                                   ),
-                                  Spacer(),
+                                  const Spacer(),
                                   Image.asset("assets/img/navigation.png"),
                                 ],
                               ),
                             ),
                           ),
                         ),
-                        SizedBox(height: ratio.height * 70),
+                        SizedBox(height: ratio.height * 15),
+                        Material(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 6),
+                            title: const Text('몸무게 변화 보기',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: CheckBikeColor.mainBlue,
+                                    fontSize: 19)),
+                            trailing: Image.asset("assets/img/navigation.png"),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => WeightScreen(
+                                  loadLatest: widget.records.latestWeights,
+                                  save: widget.records.saveWeight,
+                                  remove: widget.records.deleteWeight,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: ratio.height * 35),
                       ],
                     ),
                   ),
@@ -300,7 +231,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: Colors.white,
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.grey.withOpacity(0.3),
+                              color: Colors.grey.withAlpha(77),
                               blurRadius: 8.0,
                               spreadRadius: 0.0,
                               offset: const Offset(0, 2),
@@ -316,7 +247,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               Text.rich(
                                 TextSpan(
                                   children: [
-                                    WidgetSpan(
+                                    const WidgetSpan(
                                       child: Icon(Icons.info_outlined,
                                           color: CheckBikeColor.mainBlue,
                                           size: 20),
@@ -339,7 +270,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                             fontWeight: FontWeight.bold,
                                             color: CheckBikeColor.grey3)),
                                     TextSpan(
-                                        text: ' ${_exerciseCount}번',
+                                        text:
+                                            ' ${widget.history.records.length}번',
                                         style: TextStyle(
                                             fontSize: ratio.height * 20,
                                             fontWeight: FontWeight.bold,
@@ -351,7 +283,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             fontWeight: FontWeight.bold,
                                             color: CheckBikeColor.grey3)),
                                     TextSpan(
-                                        text: ' ${_achievedGoalsCount}번',
+                                        text: ' ${widget.history.achieved}번',
                                         style: TextStyle(
                                             fontSize: ratio.height * 20,
                                             fontWeight: FontWeight.bold,
@@ -382,13 +314,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       SizedBox(height: ratio.height * 15),
                       BuildCard(
                         title: '총 운동 시간',
-                        value: _formatDuration(_totalDuration),
+                        value: formatDuration(widget.history.total),
                         content: '동안 했어요',
                       ),
                       SizedBox(height: ratio.height * 15),
                       BuildCard(
                         title: '연속 일수',
-                        value: '$_consecutiveDays일',
+                        value: '${widget.history.streak}일',
                         content: '연속 운동중이에요',
                       ),
                       SizedBox(height: ratio.height * 15),
@@ -397,7 +329,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => StatsScreen(),
+                              builder: (context) => StatsScreen(
+                                  records: widget.records,
+                                  history: widget.history),
                             ),
                           );
                         },
@@ -408,7 +342,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             color: Colors.white,
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.grey.withOpacity(0.3),
+                                color: Colors.grey.withAlpha(77),
                                 blurRadius: 8.0,
                                 spreadRadius: 0.0,
                                 offset: const Offset(0, 2),
@@ -428,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     color: CheckBikeColor.mainBlue,
                                   ),
                                 ),
-                                Spacer(),
+                                const Spacer(),
                                 Image.asset("assets/img/navigation.png"),
                               ],
                             ),
@@ -445,23 +379,5 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
-  }
-
-  String _formatDuration(Duration duration) {
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes.remainder(60);
-    final seconds = duration.inSeconds.remainder(60);
-
-    if (hours > 0) {
-      if (minutes > 0) {
-        return "${hours}시간 ${minutes}분 ${seconds}초";
-      } else {
-        return "${hours}시간 ${seconds}초";
-      }
-    } else if (minutes > 0) {
-      return "${minutes}분 ${seconds}초";
-    } else {
-      return "${seconds}초";
-    }
   }
 }

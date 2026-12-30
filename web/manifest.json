@@ -1,11 +1,11 @@
 {
-    "name": "check_bike",
-    "short_name": "check_bike",
+    "name": "ExerCheck",
+    "short_name": "ExerCheck",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F4F5F8",
+    "theme_color": "#5193FF",
+    "description": "운동 타이머와 몸무게 기록을 한곳에서 확인하세요.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
