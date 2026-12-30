@@ -7,6 +7,7 @@ import shutil
 import sys
 
 BASE_SHA = "fcfedb657de8a407a4506fef94c54f1cdcc7404f23601680b7964adfbb567603"
+BASE_ICONS = "41e9a44d5c3b18850f73abbfc5ce2eca"
 HERE = Path(__file__).resolve().parent
 
 
@@ -41,13 +42,30 @@ def digest(path):
     return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
 
 
+def version_icons(dest):
+    # Flutter reuses the same URL for different tree-shaken icon subsets.
+    # Keep legacy paths for existing clients and give the new shell fresh URLs.
+    assets = dest / "assets"
+    original = "fonts/MaterialIcons-Regular.otf"
+    if digest(assets / original) != BASE_ICONS:
+        raise ValueError("Wrong Material Icons subset for the 2024 app")
+    font = f"fonts/MaterialIcons-{BASE_ICONS}.otf"
+    manifest = (assets / "FontManifest.json").read_text()
+    manifest = replace(manifest, json.dumps(original), json.dumps(font))
+    name = "FontManifest-" + hashlib.sha256(manifest.encode()).hexdigest()[:16] + ".json"
+    shutil.copyfile(assets / original, assets / font)
+    (assets / name).write_text(manifest)
+    return name, font
+
+
 def build(base, weights, dest):
     if dest.exists():
         raise ValueError("Use a new output directory")
     original = (base / "main.dart.js").read_text()
     patched = integrate(original)
     sw = (base / "flutter_service_worker.js").read_text()
-    resources = json.loads(re.search(r"const RESOURCES = (\{[^;]+\});", sw)[1])
+    resource_json = re.search(r"const RESOURCES = (\{[^;]+\});", sw)[1]
+    resources = json.loads(resource_json)
     if '<base href="/weights/">' not in (weights / "index.html").read_text():
         raise ValueError("Build the weight entry point with --base-href=/weights/")
     for name, expected in resources.items():
@@ -73,6 +91,8 @@ def build(base, weights, dest):
     (target / 'flutter_bootstrap.js').write_text(
         (target / 'flutter_bootstrap.js').read_text().split('_flutter.loader.load({\n  serviceWorkerSettings:')[0]
         + '_flutter.loader.load({});\n')
+    manifest, font = version_icons(dest)
+    patched = replace(patched, 'a.EV("FontManifest.json")', f'a.EV("{manifest}")')
     (dest / 'main.dart.js').write_text(patched)
     version = str(int(hashlib.sha256(patched.encode()).hexdigest()[:8], 16))
     boot = dest / 'flutter_bootstrap.js'
@@ -80,10 +100,14 @@ def build(base, weights, dest):
     if count != 1:
         raise ValueError('Unexpected original bootstrap')
     boot.write_text(data)
-    for name in ['main.dart.js', 'flutter_bootstrap.js']:
-        sw = replace(sw, resources[name], digest(dest / name))
+    unchanged = len(resources) - 3  # exclude the root alias and two modified scripts
+    core = [f"assets/{manifest}", f"assets/{font}"]
+    for name in ['main.dart.js', 'flutter_bootstrap.js', *core]:
+        resources[name] = digest(dest / name)
+    sw = replace(sw, resource_json, json.dumps(resources, ensure_ascii=False))
+    sw = replace(sw, '"assets/FontManifest.json"];', ', '.join(map(json.dumps, core)) + '];')
     (dest / 'flutter_service_worker.js').write_text(sw)
-    print("Retained", len(resources)-3, "unchanged original assets. Worker version", version)
+    print("Retained", unchanged, "unchanged original assets. Worker version", version)
 
 
 if __name__ == '__main__':
